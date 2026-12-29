@@ -272,7 +272,7 @@ function FrameOptions:CreateFrameSelector()
 	dropdown.Initialize = function(self)
 		self:AddItem(L.Inventory, 'inventory')
 		self:AddItem(L.Bank, 'bank')
-		self:AddItem(L.KeyRing, 'keys')
+		if GetKeyRingSize then self:AddItem(L.KeyRing, 'keys') end
 		
 		if IsAddOnLoaded('Bagnon_GuildBank') then
 			self:AddItem(L.GuildBank, 'guildbank')

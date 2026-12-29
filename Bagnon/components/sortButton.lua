@@ -50,17 +50,17 @@ end
 --[[ Interaction ]]--
 
 function SortButton:OnClick(button)
-	local isBank = self:GetParent().frameID == 'bank'
-
-	if button == 'RightButton' then
-		if isBank then
+	local frame = self:GetParent()
+	if InCombatLockdown() or Bagnon.PlayerInfo:IsCached(frame:GetSettings():GetPlayerFilter()) then return end
+	if frame:GetFrameID() == 'bank' then
+		if not Bagnon.PlayerInfo:AtBank() or not IsReagentBankUnlocked() then return end
+		if button == 'RightButton' then
 			SortReagentBankBags()
-		--	SortBankBags()
+		else
+			DepositReagentBank()
 		end
-	elseif isBank then
-		DepositReagentBank()
-	else
-	--	SortBags()
+	elseif frame:GetFrameID() == 'inventory' and button == 'LeftButton' then
+		C_Container.SortBags()
 	end
 end
 

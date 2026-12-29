@@ -218,7 +218,7 @@ function Bag:OnClick()
 		if self:IsBackpack() then
 			PutItemInBackpack()
 		elseif self:IsKeyRing() then
-			PutKeyInKeyRing()
+			if PutKeyInKeyRing then PutKeyInKeyRing() end
 		else
 			PutItemInBag(self:GetInventorySlot())
 		end

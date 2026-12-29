@@ -91,6 +91,7 @@ function SavedFrameSettings:GetGlobalDB()
 		SavedFrameSettings.db = _G['BagnonFrameSettings']
 
 		if SavedFrameSettings.db then
+			SavedFrameSettings.db.frames = SavedFrameSettings.db.frames or {}
 			if self:IsDBOutOfDate() then
 				self:UpgradeDB()
 			end
@@ -130,19 +131,20 @@ end
 --]]---------------------------------------------------------------------------
 
 function SavedFrameSettings:UpgradeDB()
-	local major, minor, bugfix = self:GetDBVersion():match('(%w+)%.(%w+)%.(%w+)')
 	local db = self:GetGlobalDB()
 
 	--hidden bags upgrade
 	for frameID, settings in pairs(db.frames) do
 		local hiddenBags = settings.hiddenBags
 		if hiddenBags then
+			local converted = {}
 			for k, v in pairs(hiddenBags) do
 				if tonumber(k) and tonumber(v) then
-					hiddenBags[v] = true
+					converted[tonumber(v)] = true
 					hiddenBags[k] = nil
 				end
 			end
+			for bag in pairs(converted) do hiddenBags[bag] = true end
 		end
 	end
 
@@ -168,7 +170,7 @@ function SavedFrameSettings:ClearDefaults()
 		removeDefaults(settings, self:GetDefaultSettings(frameID))
 
 		if next(settings) == nil then
-			db[frameID] = nil
+			db.frames[frameID] = nil
 		end
 	end
 end
@@ -326,7 +328,15 @@ end
 
 --get all available bags
 function SavedFrameSettings:GetBags()
-	return self:GetDB().availableBags
+	local bags = self:GetDB().availableBags
+	if GetKeyRingSize then return bags end
+	if not self.visibleBags then
+		self.visibleBags = {}
+		for _, bag in ipairs(bags) do
+			if bag ~= KEYRING_CONTAINER then table.insert(self.visibleBags, bag) end
+		end
+	end
+	return self.visibleBags
 end
 
 --get all hidden bags

@@ -8,23 +8,12 @@ local L = LibStub('AceLocale-3.0'):GetLocale('Bagnon-GuildBank')
 local GuildTab = Bagnon.Classy:New('CheckButton')
 Bagnon.GuildTab = GuildTab
 
-local blizzardGuildBankHooked
-
 local function EnsureGuildBankPopup()
-	if not GuildBankPopupFrame and not IsAddOnLoaded('Blizzard_GuildBankUI') then
-		LoadAddOn('Blizzard_GuildBankUI')
-	end
 	if not GuildBankPopupFrame then
-		return false
+		GuildBankFrame_LoadUI()
 	end
-	if GuildBankFrame and not blizzardGuildBankHooked then
-		blizzardGuildBankHooked = true
-		GuildBankPopupFrame:SetParent(UIParent)
-		GuildBankFrame:Hide()
-		hooksecurefunc(GuildBankFrame, 'Show', function(self)
-			self:Hide()
-		end)
-	end
+	if not GuildBankPopupFrame then return false end
+	GuildBankPopupFrame:SetParent(UIParent)
 	return true
 end
 
@@ -158,10 +147,16 @@ function GuildTab:OnClick(button)
 			SetCurrentGuildBankTab(tab)
 			QueryGuildBankTab(tab)
 			self:SendMessage('GUILD_BANK_TAB_CHANGE', tab)
-			GuildBankPopupFrame:Show()
-			if GuildBankPopupFrame_Update then
-				GuildBankPopupFrame_Update(tab)
+			if GuildBankPopupFrame:IsShown() then
+				GuildBankPopupFrame:Update()
+			else
+				if GuildBankFrame and not GuildBankFrame:GetRight() then
+					GuildBankFrame:SetPoint('CENTER', UIParent)
+				end
+				GuildBankPopupFrame:Show()
 			end
+			GuildBankPopupFrame:ClearAllPoints()
+			GuildBankPopupFrame:SetPoint('CENTER', UIParent)
 		else
 			self:SetChecked(false)
 		end

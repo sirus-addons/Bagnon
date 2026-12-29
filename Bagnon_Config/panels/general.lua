@@ -66,7 +66,8 @@ function GeneralOptions:LOCK_FRAME_POSITIONS_UPDATE(msg, enable)
 end
 
 function GeneralOptions:ENABLE_FRAME_UPDATE(msg, frameID, enable)
-	self:GetEnableFrameCheckbox(frameID):UpdateChecked()
+	local checkbox = self:GetEnableFrameCheckbox(frameID)
+	if checkbox then checkbox:UpdateChecked() end
 end
 
 function GeneralOptions:BLIZZARD_BAG_PASSTHROUGH_UPDATE(msg, enable)
@@ -86,8 +87,11 @@ function GeneralOptions:AddWidgets()
 	local enableBank = self:CreateEnableFrameCheckbox('bank')
 	enableBank:SetPoint('TOPLEFT', enableInventory, 'BOTTOMLEFT', 0, -SPACING)
 	
-	local enableKeyring = self:CreateEnableFrameCheckbox('keys')
-	enableKeyring:SetPoint('TOPLEFT', enableBank, 'BOTTOMLEFT', 0, -SPACING)
+	local enableKeyring = enableBank
+	if GetKeyRingSize then
+		enableKeyring = self:CreateEnableFrameCheckbox('keys')
+		enableKeyring:SetPoint('TOPLEFT', enableBank, 'BOTTOMLEFT', 0, -SPACING)
+	end
 	
 	local lockFramePositions = self:CreateLockFramePositionsCheckbox()
 	lockFramePositions:SetPoint('TOPLEFT', enableKeyring, 'BOTTOMLEFT', 0, -SPACING)
@@ -96,6 +100,7 @@ function GeneralOptions:AddWidgets()
 	showEmptyItemSlotTextures:SetPoint('TOPLEFT', lockFramePositions, 'BOTTOMLEFT', 0, -SPACING)
 	
 	local showItemLevel = self:CreateItemLevelCheckbox()
+	self.itemLevelCheckbox = showItemLevel
 	showItemLevel:SetPoint('TOPLEFT', showEmptyItemSlotTextures, 'BOTTOMLEFT', 0, -SPACING)
 	
 	local enableBlizzardBagPassThrough = self:CreateBlizzardBagPassThroughCheckbox()
@@ -109,12 +114,11 @@ function GeneralOptions:UpdateWidgets()
 
 	self:GetEnableFrameCheckbox('inventory'):UpdateChecked()
 	self:GetEnableFrameCheckbox('bank'):UpdateChecked()
-	self:GetEnableFrameCheckbox('keyring'):UpdateChecked()
+	if GetKeyRingSize then self:GetEnableFrameCheckbox('keys'):UpdateChecked() end
 
 	self:GetEmptyItemSlotTextureCheckbox():UpdateChecked()
-	self:GetHighlightItemsByQualityCheckbox():UpdateChecked()
-	self:GetHighlightQuestItemsCheckbox():UpdateChecked()
-	self:GetColorItemSlotsCheckbox():UpdateChecked()
+	self:GetLockFramePositionsCheckbox():UpdateChecked()
+	self.itemLevelCheckbox:UpdateChecked()
 	self:GetBlizzardBagPassThroughCheckbox():UpdateChecked()
 end
 

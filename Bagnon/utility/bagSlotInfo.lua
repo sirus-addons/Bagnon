@@ -89,7 +89,7 @@ function BagSlotInfo:GetSize(player, bagSlot)
 	elseif self:IsReagents(bagSlot) then
 		size = IsReagentBankUnlocked() and GetContainerNumSlots(bagSlot) or 0
 	elseif self:IsKeyRing(bagSlot) then
-		size = GetKeyRingSize()
+		size = GetKeyRingSize and GetKeyRingSize() or 0
 	else
 		size = GetContainerNumSlots(bagSlot)
 	end
@@ -105,6 +105,7 @@ function BagSlotInfo:GetItemInfo(player, bagSlot)
 		end
 	else
 		local invSlot = self:ToInventorySlot(bagSlot)
+		if not invSlot then return end
 		link = GetInventoryItemLink('player', invSlot)
 		texture = GetInventoryItemTexture('player', invSlot)
 		count = GetInventoryItemCount('player', invSlot)
@@ -114,6 +115,8 @@ end
 
 
 --[[ Slot Type Info ]]--
+
+local BAGTYPE_PROFESSION = 0x0008 + 0x0010 + 0x0020 + 0x0040 + 0x0080 + 0x0200 + 0x0400
 
 function BagSlotInfo:GetBagType(player, bagSlot)
 	if self:IsKeyRing(bagSlot) then
@@ -125,12 +128,12 @@ function BagSlotInfo:GetBagType(player, bagSlot)
 	end
 
 	if self:IsReagents(bagSlot) then
-		return -1
+		return BAGTYPE_PROFESSION
 	end
 
 	local itemLink = (self:GetItemInfo(player, bagSlot))
 	if itemLink then
-		return GetItemFamily(itemLink)
+		return GetItemFamily(itemLink) or 0
 	end
 
 	return 0
@@ -152,8 +155,6 @@ function BagSlotInfo:IsShardBag(player, bagSlot)
 end
 
 -- BAGTYPE_PROFESSION = Leather + Inscription + Herb + Enchanting + Engineering + Gem + Mining
-local BAGTYPE_PROFESSION = 0x0008 + 0x0010 + 0x0020 + 0x0040 + 0x0080 + 0x0200 + 0x0400
-
 function BagSlotInfo:IsTradeBag(player, bagSlot)
 	return bit.band(self:GetBagType(player, bagSlot), BAGTYPE_PROFESSION) > 0
 end
@@ -164,7 +165,7 @@ end
 --converts the given bag slot into an applicable inventory slot
 function BagSlotInfo:ToInventorySlot(bagSlot)
 	if self:IsKeyRing(bagSlot) then
-		return KeyRingButtonIDToInvSlotID(bagSlot)
+		return KeyRingButtonIDToInvSlotID and KeyRingButtonIDToInvSlotID(bagSlot)
 	end
 
 	if self:IsBackpackBag(bagSlot) then

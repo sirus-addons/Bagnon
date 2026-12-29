@@ -148,7 +148,7 @@ function MoneyFrame:UpdateTooltip()
 	if CanWithdrawGuildBankMoney() then
 		local withdrawMoney = GetGuildBankWithdrawMoney()
 		if withdrawMoney > 0 then
-			GameTooltip:AddLine(format(L.TipWithdrawRemaining, self:GetCoinsText(withdrawMoney)), 1, 1, 1)
+			GameTooltip:AddLine(format(L.TipWithdrawRemaining, GetMoneyString(withdrawMoney)), 1, 1, 1)
 		else
 			GameTooltip:AddLine(L.TipWithdraw)
 		end
@@ -158,7 +158,7 @@ function MoneyFrame:UpdateTooltip()
 end
 
 function MoneyFrame:DepositMoney(amount)
-	DepositGuildBankMoney(cMoney)
+	DepositGuildBankMoney(amount)
 	DropCursorMoney()
 end
 
