@@ -38,18 +38,23 @@ end
 
 --returns the full item link only for items that have enchants/suffixes, otherwise returns the item's ID
 local function ToShortLink(link)
-	if link then
-		local a,b,c,d,e,f,g,h = link:match('(%-?%d+):(%-?%d+):(%-?%d+):(%-?%d+):(%-?%d+):(%-?%d+):(%-?%d+):(%-?%d+)')
-		if(b == '0' and b == c and c == d and d == e and e == f and f == g) then
-			return a
-		end
-		return format('item:%s:%s:%s:%s:%s:%s:%s:%s', a, b, c, d, e, f, g, h)
+	if type(link) ~= 'string' then return end
+	local item = link:match('item:([%d:%-]+)') or link:match('^%d+$')
+	if not item then return end
+	local id, enchant, a, b, c, d, suffix, unique, _, upgrade, extra = strsplit(':', item)
+	if not tonumber(id) then return end
+	if (tonumber(upgrade) or 0) ~= 0 or (tonumber(extra) or 0) ~= 0 then return 'item:' .. item end
+	if (tonumber(enchant) or 0) == 0 and (tonumber(a) or 0) == 0 and (tonumber(b) or 0) == 0
+		and (tonumber(c) or 0) == 0 and (tonumber(d) or 0) == 0 and (tonumber(suffix) or 0) == 0 then
+		return id
 	end
+	return format('item:%s:%d:%d:%d:%d:%d:%d:%d', id, tonumber(enchant) or 0, tonumber(a) or 0,
+		tonumber(b) or 0, tonumber(c) or 0, tonumber(d) or 0, tonumber(suffix) or 0, tonumber(unique) or 0)
 end
 
 local function GetBagSize(bag)
 	if bag == KEYRING_CONTAINER then
-		return GetKeyRingSize()
+		return GetKeyRingSize and GetKeyRingSize() or 0
 	end
 	if bag == 'e' then
 		return NUM_EQUIPMENT_SLOTS
@@ -80,21 +85,10 @@ function BagnonDB:Initialize()
 end
 
 function BagnonDB:LoadSettings()
-	if not(BagnonForeverDB and BagnonForeverDB.version) then
-		BagnonForeverDB = {version = CURRENT_VERSION}
-	else
-		local cMajor, cMinor = CURRENT_VERSION:match('(%d+)%.(%d+)')
-		local major, minor = BagnonForeverDB.version:match('(%d+)%.(%d+)')
-
-		if major ~= cMajor then
-			BagnonForeverDB = {version = cVersion}
-		elseif minor ~= cMinor then
-			self:UpdateSettings()
-		end
-
-		if BagnonForeverDB.version ~= CURRENT_VERSION then
-			self:UpdateVersion()
-		end
+	if type(BagnonForeverDB) ~= 'table' then BagnonForeverDB = {} end
+	if BagnonForeverDB.version ~= CURRENT_VERSION then
+		if BagnonForeverDB.version then self:UpdateSettings() end
+		BagnonForeverDB.version = CURRENT_VERSION
 	end
 
 	self.db = BagnonForeverDB
@@ -123,8 +117,8 @@ end
 function BagnonDB:PLAYER_LOGIN()
 	self.pdb.class = select(2, UnitClass('player'))
 	self:SaveMoney()
-	self:UpdateBag(BACKPACK_CONTAINER)
-	self:UpdateBag(KEYRING_CONTAINER)
+	for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do self:UpdateBag(bag) end
+	if GetKeyRingSize then self:UpdateBag(KEYRING_CONTAINER) end
 	self:SaveEquipment()
 	self:SaveNumBankSlots()
 
@@ -137,6 +131,7 @@ function BagnonDB:PLAYER_LOGIN()
 	self:RegisterEvent('PLAYERBANKBAGSLOTS_CHANGED')
 	self:RegisterCustomEvent('PLAYERREAGENTBANKSLOTS_CHANGED')
 	self:RegisterCustomEvent('REAGENTBANK_PURCHASED')
+	self:RegisterCustomEvent('REAGENTBANK_UPDATE')
 end
 
 function BagnonDB:PLAYER_MONEY()
@@ -144,23 +139,34 @@ function BagnonDB:PLAYER_MONEY()
 end
 
 function BagnonDB:BAG_UPDATE(event, bag)
+	if type(bag) ~= 'number' or (bag == KEYRING_CONTAINER and not GetKeyRingSize) then return end
 	if bag == REAGENTBANK_CONTAINER then
 		self:UpdateReagentBank()
 	elseif not(bag == BANK_CONTAINER or bag > NUM_BAG_SLOTS) or self.atBank then
 		self:OnBagUpdate(bag)
+		self:REAGENTBANK_UPDATE()
 	end
 end
 
 function BagnonDB:PLAYERBANKSLOTS_CHANGED()
-	self:UpdateBag(BANK_CONTAINER)
+	if self.atBank then
+		self:UpdateBag(BANK_CONTAINER)
+		self:REAGENTBANK_UPDATE()
+	end
 end
 
-function BagnonDB:PLAYERREAGENTBANKSLOTS_CHANGED()
-	self:UpdateReagentBank()
+function BagnonDB:PLAYERREAGENTBANKSLOTS_CHANGED(event, slot)
+	self:UpdateReagentBank(slot)
+end
+
+function BagnonDB:REAGENTBANK_UPDATE()
+	if self.atBank and self.reagentBankSize ~= GetBagSize(REAGENTBANK_CONTAINER) then
+		self:UpdateReagentBank()
+	end
 end
 
 function BagnonDB:REAGENTBANK_PURCHASED()
-	self:UpdateReagentBank()
+	self:REAGENTBANK_UPDATE()
 end
 
 function BagnonDB:PLAYERBANKBAGSLOTS_CHANGED()
@@ -170,15 +176,17 @@ end
 function BagnonDB:BANKFRAME_OPENED()
 	self.atBank = true
 
+	self:SaveNumBankSlots()
 	self:UpdateBag(BANK_CONTAINER)
 	for i = 1, GetNumBankSlots() do
-		self:UpdateBag(i + 4)
+		self:UpdateBag(i + NUM_BAG_SLOTS)
 	end
 	self:UpdateReagentBank()
 end
 
 function BagnonDB:BANKFRAME_CLOSED()
 	self.atBank = nil
+	self.reagentBankSize = nil
 end
 
 function BagnonDB:UNIT_INVENTORY_CHANGED(event, unit)
@@ -288,11 +296,12 @@ end
 function BagnonDB:GetBagData(bag, player)
 	local playerDB = self.rdb[player]
 	if playerDB then
+		if bag == 'e' then return NUM_EQUIPMENT_SLOTS end
 		local bagInfo = playerDB[ToBagIndex(bag)]
 		if bagInfo then
-			local size, link, count = strsplit(',', bagInfo)
+			local size, link, count = strsplit(',', tostring(bagInfo))
 			local hyperLink = (link and select(2, GetItemInfo(link))) or nil
-			return tonumber(size), hyperLink, tonumber(count) or 1, GetItemIcon(link)
+			return tonumber(size), hyperLink, tonumber(count) or 1, link and GetItemIcon(link)
 		end
 	end
 end
@@ -335,16 +344,18 @@ end
 	Returns how many of the specific item id the given player has in the given bag
 --]]
 function BagnonDB:GetItemCount(itemLink, bag, player)
+	local key = ToShortLink(itemLink)
+	local data = self.rdb[player]
+	if not key or not data then return 0 end
 	local total = 0
-	local itemLink = select(2, GetItemInfo(ToShortLink(itemLink)))
-	local size = (self:GetBagData(bag, player)) or 0
+	local size = self:GetBagData(bag, player) or 0
 	for slot = 1, size do
-		local link, count = self:GetItemData(bag, slot, player)
-		if link == itemLink then
-			total = total + (count or 1)
+		local info = data[ToIndex(bag, slot)]
+		if info then
+			local link, count = strsplit(',', tostring(info))
+			if link == key then total = total + (tonumber(count) or 1) end
 		end
 	end
-
 	return total
 end
 
@@ -392,8 +403,14 @@ function BagnonDB:SaveItem(bag, slot)
 
 	local index = ToIndex(bag, slot)
 
-	if texture then
+	local reagent = bag == REAGENTBANK_CONTAINER and count and count > 0
+	if texture or reagent then
 		local link = ToShortLink(GetContainerItemLink(bag, slot))
+		if reagent and not link then
+			local itemID = GetContainerItemID(bag, slot)
+			if not itemID then return end
+			link = tostring(itemID)
+		end
 		count = count > 1 and count or nil
 
 		if(link and count) then
@@ -414,11 +431,9 @@ function BagnonDB:SaveBag(bag)
 
 	if size > 0 then
 		local equipSlot = bag > 0 and ContainerIDToInventoryID(bag)
-		local link = ToShortLink(GetInventoryItemLink('player', equipSlot))
-		local count =  GetInventoryItemCount('player', equipSlot)
-		if count < 1 then
-			count = nil
-		end
+		local link = equipSlot and ToShortLink(GetInventoryItemLink('player', equipSlot))
+		local count = equipSlot and GetInventoryItemCount('player', equipSlot)
+		if count and count < 1 then count = nil end
 
 		if(size and link and count) then
 			self.pdb[index] = format('%d,%s,%d', size, link, count)
@@ -440,13 +455,22 @@ function BagnonDB:UpdateBag(bag)
 	end
 end
 
-function BagnonDB:UpdateReagentBank()
-	if self.atBank then
-		self:UpdateBag(REAGENTBANK_CONTAINER)
+function BagnonDB:UpdateReagentBank(slot)
+	if not self.atBank then return end
+	local bag = REAGENTBANK_CONTAINER
+	local size = GetBagSize(bag)
+	local previous = self.reagentBankSize
+	self.reagentBankSize = size
+	if size == 0 then return end
+	if previous == size and type(slot) == 'number' and slot >= 1 and slot <= size then
+		self:SaveItem(bag, slot)
+	else
+		self:UpdateBag(bag)
 	end
 end
 
 function BagnonDB:OnBagUpdate(bag)
+	if bag == BACKPACK_CONTAINER or bag == BANK_CONTAINER then self:SaveBag(bag) end
 	if self.atBank then
 		for i = 1, (NUM_BAG_SLOTS + GetNumBankSlots()) do
 			self:SaveBag(i)

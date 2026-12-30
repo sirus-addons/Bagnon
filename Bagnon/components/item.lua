@@ -22,9 +22,10 @@ end
 --[[ ItemSlot Constructor ]]--
 
 function ItemSlot:New(bag, slot, frameID, parent)
-	local item = self:Restore() or self:Create()
+	local holder = self:GetDummyBag(parent, bag)
+	local item = self:Restore() or self:Create(holder)
 
-	item:SetParent(item:GetDummyBag(parent, bag))
+	item:SetParent(holder)
 	item:SetID(slot)
 	item:SetFrameID(frameID)
 
@@ -38,9 +39,9 @@ function ItemSlot:New(bag, slot, frameID, parent)
 end
 
 --constructs a brand new item slot
-function ItemSlot:Create()
+function ItemSlot:Create(parent)
 	local id = self:GetNextItemSlotID()
-	local item = self:Bind(self:ConstructNewItemSlot(id))
+	local item = self:Bind(self:ConstructNewItemSlot(id, parent))
 	item:Hide()
 
 	--add a quality border texture
@@ -58,21 +59,19 @@ function ItemSlot:Create()
 	--hack, make sure the cooldown model stays visible
 	item.cooldown = _G[item:GetName() .. 'Cooldown']
 
-	--get rid of any registered frame events, and use my own
-	item:SetScript('OnEvent', nil)
 	item:SetScript('OnEnter', item.OnEnter)
 	item:SetScript('OnLeave', item.OnLeave)
 	item:SetScript('OnShow', item.OnShow)
 	item:SetScript('OnHide', item.OnHide)
-	item:SetScript('PreClick', item.OnPreClick)
+	item:SetScript('OnClick', ItemSlot.OnClick)
 	item.UpdateTooltip = nil
 
 	return item
 end
 
 --creates a new item slot for <id>
-function ItemSlot:ConstructNewItemSlot(id)
-	return CreateFrame('Button', 'BagnonItemSlot' .. id, nil, 'ContainerFrameItemButtonTemplate')
+function ItemSlot:ConstructNewItemSlot(id, parent)
+	return CreateFrame('Button', 'BagnonItemSlot' .. id, parent, 'ContainerFrameItemButtonTemplate')
 end
 
 --returns the next available item slot
@@ -100,7 +99,7 @@ end
 
 function ItemSlot:Free()
 	self:Hide()
-	self:SetParent(nil)
+	self:SetParent(ItemSlot)
 	self:UnregisterAllEvents()
 	self:UnregisterAllMessages()
 
@@ -179,47 +178,111 @@ end
 
 --[[ Frame Events ]]--
 
+local function HideNewItemEffects(item)
+	item.BattlepayItemTexture:Hide()
+	item.NewItemTexture:Hide()
+	if item.flashAnim:IsPlaying() or item.newitemglowAnim:IsPlaying() then
+		item.flashAnim:Stop()
+		item.newitemglowAnim:Stop()
+	end
+end
+
 function ItemSlot:OnShow()
 	self:Update()
 end
 
 function ItemSlot:OnHide()
+	HideNewItemEffects(self)
+	self:CancelConfirmation()
 	self:HideStackSplitFrame()
 end
 
 function ItemSlot:OnDragStart()
-	if self:IsCached() and CursorHasItemSlot() then
+	if self:IsCached() and CursorHasItem() then
 		ClearCursor()
 	end
 end
 
-local reagentStore = CreateFrame('Frame')
-reagentStore.refused = {}
-reagentStore:RegisterEvent('UI_ERROR_MESSAGE')
-reagentStore:SetScript('OnEvent', function(self, event, msg)
-	local pending = self.pending
-	if pending and msg == ERR_REAGENT_BANK_WRONG_ITEM and GetTime() - pending.time < 5 then
-		self.pending = nil
-		self.refused[pending.itemID] = true
-		if Bagnon.PlayerInfo:AtBank() and GetContainerItemID(pending.bag, pending.slot) == pending.itemID then
-			UseContainerItem(pending.bag, pending.slot)
-		end
+local confirmation = CreateFrame('Frame')
+local confirmationDialogs = {}
+
+local function ClearConfirmation(dialog)
+	if confirmation.dialog == dialog then
+		confirmation:UnregisterAllEvents()
+		confirmation.dialog, confirmation.owner, confirmation.itemGUID = nil, nil, nil
+	end
+end
+
+function ItemSlot:CancelConfirmation()
+	if confirmation.owner == self then
+		local dialog = confirmation.dialog
+		ClearConfirmation(dialog)
+		if dialog == StaticPopup_FindVisible('ATTENTION_ON_USE_CONFIRM') then dialog:Hide() end
+	end
+end
+
+function ItemSlot:CheckConfirmation()
+	if confirmation.owner == self and (self:IsCached() or not self:IsSlot(confirmation.bag, confirmation.slot)
+		or GetContainerItemGUID(confirmation.bag, confirmation.slot) ~= confirmation.itemGUID) then
+		self:CancelConfirmation()
+	end
+end
+
+confirmation:SetScript('OnEvent', function(self, event, bag, slot)
+	if not self.owner then return end
+	if event == 'ITEM_LOCKED' then
+		if bag == self.bag and slot == self.slot then self.owner:CancelConfirmation() end
+	else
+		self.owner:CheckConfirmation()
 	end
 end)
 
-function ItemSlot:OnPreClick(button)
-	if button ~= 'RightButton' or IsModifiedClick() or self:IsCached() or self:IsBankSlot() or self:IsReagentBank() then
-		return
+local function WatchConfirmation(owner)
+	local dialog = StaticPopup_FindVisible('ATTENTION_ON_USE_CONFIRM')
+	if not dialog then return end
+	if not confirmationDialogs[dialog] then
+		confirmationDialogs[dialog] = true
+		dialog:HookScript('OnHide', ClearConfirmation)
 	end
-	if not (self:AtBank() and IsReagentBankUnlocked()) or BankFrame:IsShown() or MerchantFrame:IsShown() or (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or (ItemUpgradeFrame and ItemUpgradeFrame:IsShown()) then
-		return
+	confirmation.dialog, confirmation.owner = dialog, owner
+	confirmation.bag, confirmation.slot = owner:GetBag(), owner:GetID()
+	confirmation.itemGUID = GetContainerItemGUID(confirmation.bag, confirmation.slot)
+	if not confirmation.itemGUID then return owner:CancelConfirmation() end
+	confirmation:RegisterEvent('BAG_UPDATE')
+	confirmation:RegisterEvent('PLAYERBANKSLOTS_CHANGED')
+	if not owner:IsEventRegistered('ITEM_LOCKED') then confirmation:RegisterEvent('ITEM_LOCKED') end
+end
+
+function ItemSlot:OnClick(button)
+	if self:IsCached() then return self:OnModifiedClick(button) end
+	if ContainerFrameItemButton_CustomClickHandler(self, button) then return end
+	if IsModifiedClick() then
+		if button == 'LeftButton' or not IsModifiedClick('AUTOLOOTTOGGLE')
+			or not select(6, GetContainerItemInfo(self:GetBag(), self:GetID())) then
+			return ContainerFrameItemButton_OnModifiedClick(self, button)
+		end
 	end
 
-	local bag, slot = self:GetBag(), self:GetID()
-	local itemID = GetContainerItemID(bag, slot)
-	if itemID and IsReagentItem(itemID) and not reagentStore.refused[itemID] then
-		reagentStore.pending = {bag = bag, slot = slot, itemID = itemID, time = GetTime()}
-		UseContainerItem(bag, slot, nil, true)
+	local targeting = SpellCanTargetItem()
+	if button == 'RightButton' and not IsModifiedClick() and not targeting and not SpellIsTargeting()
+		and self:AtBank() and IsReagentBankUnlocked() and not self:IsBankSlot() and not self:IsReagentBank()
+		and not BankFrame:IsShown() and not MerchantFrame:IsShown()
+		and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) and not (ItemUpgradeFrame and ItemUpgradeFrame:IsShown()) then
+		local bag, slot = self:GetBag(), self:GetID()
+		local itemID = GetContainerItemID(bag, slot)
+		if itemID and IsReagentItem(itemID) then
+			local itemGUID = GetContainerItemGUID(bag, slot)
+			if itemGUID and GetContainerNumSlots(REAGENTBANK_CONTAINER) > 0
+				and not IsItemLockedByGUID(itemGUID) and not self:IsLocked() then
+				UseContainerItem(bag, slot, nil, true)
+				self:HideStackSplitFrame()
+			end
+			return
+		end
+	end
+	ContainerFrameItemButton_OnClick(self, button)
+	if self:IsEventRegistered('ITEM_LOCKED') or (targeting and GetContainerItemID(self:GetBag(), self:GetID())) then
+		WatchConfirmation(self)
 	end
 end
 
@@ -277,7 +340,7 @@ function ItemSlot:Update()
 
 	local texture, count, locked, quality, readable, lootable, link = self:GetItemSlotInfo()
 
-	self:SetItem(link)
+	self:UpdateStoredItem(link)
 	self:SetTexture(texture)
 	self:SetCount(count)
 	self:SetLocked(locked)
@@ -289,18 +352,23 @@ function ItemSlot:Update()
 	self:UpdateSearch()
 	self:UpdateBagSearch()
 
+	local bag = self:GetBag()
+	if texture and bag >= BACKPACK_CONTAINER and bag <= NUM_BAG_SLOTS and not self:IsCached() then
+		self:UpdateNewItem(quality)
+	else
+		HideNewItemEffects(self)
+	end
+
 	if GameTooltip:IsOwned(self) then
 		self:UpdateTooltip()
 	end
 end
 
 --item link
-function ItemSlot:SetItem(itemLink)
-	self.hasItem = itemLink or nil
-end
-
-function ItemSlot:GetItem()
-	return self.hasItem
+function ItemSlot:UpdateStoredItem(itemLink)
+	if self:GetItem() ~= itemLink then self:CancelConfirmation() else self:CheckConfirmation() end
+	self:SetItem(itemLink)
+	self:SetHasItem(itemLink)
 end
 
 --item texture
@@ -482,16 +550,16 @@ end
 --cooldown
 function ItemSlot:UpdateCooldown()
 	if self:GetItem() and (not self:IsCached()) then
-		ContainerFrame_UpdateCooldown(self:GetBag(), self)
+		ContainerFrame_UpdateCooldown(self:GetBag(), self, true)
 	else
-		CooldownFrame_SetTimer(self.cooldown, 0, 0, 0)
+		ContainerFrame_UpdateCooldown(self:GetBag(), self, false)
 		SetItemButtonTextureVertexColor(self, 1, 1, 1)
 	end
 end
 
 --stack split frame
 function ItemSlot:HideStackSplitFrame()
-	if self.hasStackSplit and self.hasStackSplit == 1 then
+	if StackSplitFrame.owner == self and self.hasStackSplit == 1 then
 		StackSplitFrame:Hide()
 	end
 end
@@ -621,7 +689,7 @@ end
 
 --returns true if the item is a quest item or not
 --in 3.3, includes a second return to determine if the item is a quest starter for a quest the player lacks
-local QUEST_ITEM_SEARCH = string.format('t:%s|%s', select(12, GetAuctionItemClasses()), 'quest')
+local QUEST_ITEM_SEARCH = string.format('t:%s|%s', GetItemClassInfo(12) or 'quest', 'quest')
 
 if hasBlizzQuestHighlight() then
 	function ItemSlot:IsQuestItem()

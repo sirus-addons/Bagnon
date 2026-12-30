@@ -50,7 +50,7 @@ end
 
 local function GetBagSize(bag)
 	if bag == KEYRING_CONTAINER then
-		return GetKeyRingSize()
+		return GetKeyRingSize and GetKeyRingSize() or 0
 	end
 	if not Bagnon.BagSlotInfo:IsReagents(bag) or IsReagentBankUnlocked() then
 		return GetContainerNumSlots(bag)
@@ -183,6 +183,7 @@ function BagEvents:UpdateBagSize(bag)
 			self:AddItem(bag, slot)
 		end
 	end
+	return prevSize, newSize
 end
 
 function BagEvents:UpdateBagType(bag)
@@ -207,7 +208,7 @@ function BagEvents:UpdateBagSizes()
 		end
 	end
 	self:UpdateBagSize(KEYRING_CONTAINER)
-	self:UpdateBagSize(REAGENTBANK_CONTAINER)
+	self:REAGENTBANK_UPDATE()
 end
 
 function BagEvents:UpdateBagTypes()
@@ -231,17 +232,26 @@ function BagEvents:PLAYER_LOGIN(...)
 	self:RegisterEvent('BAG_UPDATE_COOLDOWN')
 	self:RegisterEvent('PLAYERBANKSLOTS_CHANGED')
 	self:RegisterCustomEvent('PLAYERREAGENTBANKSLOTS_CHANGED')
+	self:RegisterCustomEvent('REAGENTBANK_PURCHASED')
+	self:RegisterCustomEvent('REAGENTBANK_UPDATE')
 	self:RegisterEvent('BANKFRAME_OPENED')
 	self:RegisterEvent('BANKFRAME_CLOSED')
 
-	self:UpdateBagSize(KEYRING_CONTAINER)
-	self:UpdateItems(KEYRING_CONTAINER)
-
-	self:UpdateBagSize(BACKPACK_CONTAINER)
-	self:UpdateItems(BACKPACK_CONTAINER)
+	for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
+		self:UpdateBagSize(bag)
+		self:UpdateItems(bag)
+	end
+	self:UpdateBagTypes()
+	if GetKeyRingSize then
+		self:UpdateBagSize(KEYRING_CONTAINER)
+		self:UpdateItems(KEYRING_CONTAINER)
+	end
 end
 
 function BagEvents:BAG_UPDATE(event, bag)
+	if type(bag) ~= "number" then return end
+	if bag == REAGENTBANK_CONTAINER then return self:UpdateReagentBank() end
+	if bag == BACKPACK_CONTAINER then self:UpdateBagSize(bag) end
 	self:UpdateBagTypes()
 	self:UpdateBagSizes()
 	self:UpdateItems(bag)
@@ -253,18 +263,39 @@ function BagEvents:PLAYERBANKSLOTS_CHANGED(...)
 	self:UpdateItems(BANK_CONTAINER)
 end
 
-function BagEvents:PLAYERREAGENTBANKSLOTS_CHANGED()
-	self:UpdateItems(REAGENTBANK_CONTAINER)
+function BagEvents:UpdateReagentBank(slot)
+	if not self:AtBank() then return end
+	local bag = REAGENTBANK_CONTAINER
+	local previous, size = self:UpdateBagSize(bag)
+	if type(slot) == 'number' and slot >= 1 and slot <= size then
+		if slot <= previous then self:UpdateItem(bag, slot) end
+	else
+		for i = 1, math.min(previous, size) do
+			self:UpdateItem(bag, i)
+		end
+	end
+end
+
+function BagEvents:PLAYERREAGENTBANKSLOTS_CHANGED(event, slot)
+	self:UpdateReagentBank(slot)
+end
+
+function BagEvents:REAGENTBANK_UPDATE()
+	if self:AtBank() then self:UpdateBagSize(REAGENTBANK_CONTAINER) end
+end
+
+function BagEvents:REAGENTBANK_PURCHASED()
+	self:REAGENTBANK_UPDATE()
 end
 
 function BagEvents:BANKFRAME_OPENED(...)
 	self.atBank = true
+	self:UpdateReagentBank()
 
 	if self.firstVisit then
 		self.firstVisit = nil
 
 		self:UpdateBagSize(BANK_CONTAINER)
-		self:UpdateBagSize(REAGENTBANK_CONTAINER)
 		self:UpdateBagTypes()
 		self:UpdateBagSizes()
 	end

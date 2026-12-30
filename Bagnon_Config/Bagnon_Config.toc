@@ -1,7 +1,8 @@
-## Interface: 30300
+## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: Bagnon Config
-## Notes: |@Version: 14@|GUI based configuration for Bagnon
-## Author: Tuller
+## Notes: GUI based configuration for Bagnon
+## Author: Sirus
 ## Dependencies: Bagnon
 ## LoadOnDemand: 1
 localization.xml

@@ -55,7 +55,12 @@ end
 
 function ItemFrame:ITEM_SLOT_ADD(msg, bag, slot)
 	if self:IsBagShown(bag) and (not self:IsBagSlotCached(bag)) then
-		self:AddItemSlot(bag, slot)
+		local item = self:GetItemSlot(bag, slot)
+		if item then
+			item:Update()
+		else
+			self:AddItemSlot(bag, slot)
+		end
 	end
 end
 
@@ -125,10 +130,6 @@ function ItemFrame:ITEM_FRAME_BAG_BREAK_UPDATE(msg, frameID, enable)
 	if self:GetFrameID() == frameID then
 		self:RequestLayout()
 	end
-end
-
-function ItemFrame:REAGENTBANK_PURCHASED(msg, frameID, enable)
-	self:UpdateEverything()
 end
 
 function ItemFrame:UNIT_QUEST_LOG_CHANGED(event, unit)
@@ -219,7 +220,6 @@ function ItemFrame:UpdateEvents()
 			if self:HasBankBags() then
 				self:RegisterItemEvent('BANK_OPENED')
 				self:RegisterItemEvent('BANK_CLOSED')
-				self:RegisterCustomEvent('REAGENTBANK_PURCHASED')
 			end
 		end
 
@@ -381,8 +381,8 @@ function ItemFrame:Layout_Default()
 		end
 	end
 
-	local width = effItemSize * math.min(columns, i) - spacing
-	local height = effItemSize * ceil(i / columns) - spacing
+	local width = math.max(1, effItemSize * math.min(columns, i) - spacing)
+	local height = math.max(1, effItemSize * ceil(i / columns) - spacing)
 	self:SetWidth(width)
 	self:SetHeight(height)
 end
@@ -395,39 +395,27 @@ function ItemFrame:Layout_BagBreak()
 	local spacing = self:GetSpacing()
 	local effItemSize = self.ITEM_SIZE + spacing
 
-	local rows = 1
-	local col = 1
-	local maxCols = 0
-
+	local rows, maxCols = 0, 0
 	local reverseSlots = self:GetSettings():GetDB():IsItemSlotOrderReversed()
 
 	for _, bag in self:GetVisibleBags() do
 		local bagSize = self:GetBagSize(bag)
-		for slot = reverseSlots and self:GetBagSize(bag) or 1, reverseSlots and 1 or self:GetBagSize(bag), reverseSlots and -1 or 1 do
+		local used = 0
+		for slot = reverseSlots and bagSize or 1, reverseSlots and 1 or bagSize, reverseSlots and -1 or 1 do
 			local itemSlot = self:GetItemSlot(bag, slot)
-
-			itemSlot:ClearAllPoints()
-			itemSlot:SetPoint('TOPLEFT', self, 'TOPLEFT', effItemSize * (col - 1), -effItemSize * (rows - 1))
-
-			if col == columns then
-				col = 1
-				if slot < bagSize then
-					rows = rows + 1
-				end
-			else
-				col = col + 1
-				maxCols = math.max(maxCols, col)
+			if itemSlot then
+				local col = used % columns
+				if col == 0 then rows = rows + 1 end
+				itemSlot:ClearAllPoints()
+				itemSlot:SetPoint('TOPLEFT', self, 'TOPLEFT', effItemSize * col, -effItemSize * (rows - 1))
+				maxCols = math.max(maxCols, col + 1)
+				used = used + 1
 			end
 		end
-
-		rows = rows + 1
-		col = 1
 	end
 
-	local width = effItemSize * maxCols - spacing*2
-	local height = effItemSize * (rows - 1) - spacing*2
-	self:SetWidth(width)
-	self:SetHeight(height)
+	self:SetWidth(math.max(1, effItemSize * maxCols - spacing))
+	self:SetHeight(math.max(1, effItemSize * rows - spacing))
 end
 
 --request a layout update on this frame
@@ -472,7 +460,7 @@ end
 
 --bag info
 function ItemFrame:HasBag(bag)
-	return self:GetSettings():HasBagSlot(slot)
+	return self:GetSettings():HasBagSlot(bag)
 end
 
 function ItemFrame:GetBagSize(bag)

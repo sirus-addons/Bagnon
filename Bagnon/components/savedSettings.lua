@@ -119,10 +119,10 @@ function SavedSettings:CreateNewDB()
 end
 
 function SavedSettings:UpgradeDB()
-	local major, minor, bugfix = self:GetDBVersion():match('(%w+)%.(%w+)%.(%w+)')
+	local major, minor, bugfix = tostring(self:GetDBVersion()):match('(%d+)%.(%d+)%.(%d+)')
 	
 	--do upgrade stuff
-	if tonumber(minor) <= 6 and tonumber(bugfix) <= 2 then
+	if major == '2' and tonumber(minor) <= 6 and tonumber(bugfix) <= 2 then
 		local db = self.db
 		local autoDisplayEvents = self.db.autoDisplayEvents
 		if autoDisplayEvents then

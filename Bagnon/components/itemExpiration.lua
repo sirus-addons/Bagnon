@@ -9,11 +9,11 @@ local NORMAL_TEXTURE_SIZE = 64 * (SIZE/36)
 
 local HOOK = false
 
-if EventRegistry then
-	EventRegistry:RegisterFrameEventAndCallback("CONTAINER_ITEM_EXPIRATION_UPDATE", function(owner, ...)
-		Bagnon.Callbacks:SendMessage("CONTAINER_ITEM_EXPIRATION_UPDATE", "inventory")
-	end, "Bagnon_ItemExpiration")
-end
+local expirationEvents = CreateFrame('Frame')
+expirationEvents:RegisterCustomEvent('CONTAINER_ITEM_EXPIRATION_UPDATE')
+expirationEvents:SetScript('OnEvent', function(_, event)
+	Bagnon.Callbacks:SendMessage(event, 'inventory')
+end)
 
 --[[ Constructor ]]--
 
@@ -60,20 +60,22 @@ function ItemExpiration:HookFrame()
 	HOOK = true
 
 
-	updatePosition = function()
+	local function updatePosition()
 		self:UpdatePosition()
 	end
 
 	ContainerItemExpirationFrame:HookScript("OnShow", updatePosition)
 
-	if type(updateContainerFrameAnchors) == "function" then
-		hooksecurefunc("updateContainerFrameAnchors", updatePosition)
+	if type(UpdateContainerFrameAnchors) == "function" then
+		hooksecurefunc("UpdateContainerFrameAnchors", updatePosition)
 	end
 end
 
 function ItemExpiration:UpdatePosition()
+	local right = self.frameAnchor and self.frameAnchor:GetRight()
+	if not right or not self.frameAnchor:IsVisible() then return end
 	ContainerItemExpirationFrame:ClearAllPoints()
-	if self.frameAnchor:GetRight() > (GetScreenWidth() / 2) then
+	if right > (GetScreenWidth() / 2) then
 		ContainerItemExpirationFrame:SetPoint("BOTTOMRIGHT", self.frameAnchor, "BOTTOMLEFT", -10, 0)
 	else
 		ContainerItemExpirationFrame:SetPoint("BOTTOMLEFT", self.frameAnchor, "BOTTOMRIGHT", 10, 0)

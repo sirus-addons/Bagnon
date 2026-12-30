@@ -44,9 +44,8 @@ end
 function Bagnon:CreateGuildBankLoader()
 	local name, title, notes, enabled, loadable = GetAddOnInfo('Bagnon_GuildBank')
 	if enabled and loadable then
-		GuildBankFrame_LoadUI = function()
-			LoadAddOn('Bagnon_GuildBank') 
-		end
+		self.guildBankEnabled = true
+		UIParent:UnregisterEvent('GUILDBANKFRAME_OPENED')
 	end
 end
 
@@ -63,7 +62,7 @@ function Bagnon:CreateLDBLauncher()
 			if button == 'LeftButton' then
 				if IsShiftKeyDown() then
 					Bagnon:ToggleFrame('bank')
-				elseif IsAltKeyDown() then
+				elseif IsAltKeyDown() and GetKeyRingSize then
 					Bagnon:ToggleFrame('keys')
 				else
 					Bagnon:ToggleFrame('inventory')
@@ -79,7 +78,7 @@ function Bagnon:CreateLDBLauncher()
 			tooltip:AddLine('Bagnon')
 			tooltip:AddLine(L.TipShowInventory, 1, 1, 1)
 			tooltip:AddLine(L.TipShowBank, 1, 1, 1)
-			tooltip:AddLine(L.TipShowKeyring, 1, 1, 1)
+			if GetKeyRingSize then tooltip:AddLine(L.TipShowKeyring, 1, 1, 1) end
 			tooltip:AddLine(L.TipShowOptions, 1, 1, 1)
 		end,
 	})
@@ -135,10 +134,12 @@ function Bagnon:ToggleFrame(frameID)
 end
 
 function Bagnon:IsFrameEnabled(frameID)
+	if frameID == 'keys' and not GetKeyRingSize then return false end
 	return self.Settings:IsFrameEnabled(frameID)
 end
 
 function Bagnon:FrameControlsBag(frameID, bagSlot)
+	if bagSlot == KEYRING_CONTAINER and not GetKeyRingSize then return false end
 	return self.FrameSettings:Get(frameID):IsBagSlotShown(bagSlot) or (not self:IsBlizzardBagPassThroughEnabled())
 end
 
@@ -165,6 +166,7 @@ function Bagnon:HookBagClickEvents()
 	end)
 
 	local function hook(name, action)
+		if type(_G[name]) ~= 'function' then return end
 		hooksecurefunc(name, function(arg1, arg2)
 			pending = function() action(arg1, arg2) end
 			updater:Show()
@@ -220,11 +222,7 @@ function Bagnon:HookBagClickEvents()
 
 	hook('OpenAllBags', function(frame, force)
 		if self:FrameControlsBag('inventory', BACKPACK_CONTAINER) then
-			if frame or force then
-				self:ShowFrame('inventory')
-			else
-				self:ToggleFrame('inventory')
-			end
+			self:ShowFrame('inventory')
 		end
 	end)
 
@@ -280,7 +278,7 @@ function Bagnon:UpdateBlizzardBagButtons()
 	for bagSlot = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
 		if self:GetBagFrameID(bagSlot) == 'inventory' then
 			local button = bagSlot == BACKPACK_CONTAINER and MainMenuBarBackpackButton or _G['CharacterBag' .. (bagSlot - 1) .. 'Slot']
-			button:SetChecked(shown)
+			if button then button:SetChecked(shown) end
 		end
 	end
 end
@@ -292,7 +290,7 @@ function Bagnon:GetBagFrameID(bagSlot)
 		end
 	end
 
-	local frameID = (self.BagSlotInfo:IsBank(bagSlot) or self.BagSlotInfo:IsBankBag(bagSlot)) and 'bank' or 'inventory'
+	local frameID = (self.BagSlotInfo:IsBank(bagSlot) or self.BagSlotInfo:IsBankBag(bagSlot) or self.BagSlotInfo:IsReagents(bagSlot)) and 'bank' or 'inventory'
 	if self:IsFrameEnabled(frameID) and self:FrameControlsBag(frameID, bagSlot) then
 		return frameID
 	end
@@ -394,6 +392,18 @@ end
 
 --visiting the guild bank
 function Bagnon:GUILDBANKFRAME_OPENED()
+	if self.guildBankEnabled then
+		if not IsAddOnLoaded('Bagnon_GuildBank') then LoadAddOn('Bagnon_GuildBank') end
+		local module = self:GetModule('GuildBank', true)
+		if module and module:IsEnabled() then
+			module:GUILDBANKFRAME_OPENED()
+		else
+			self.guildBankEnabled = nil
+			UIParent:RegisterEvent('GUILDBANKFRAME_OPENED')
+			GuildBankFrame_LoadUI()
+			if GuildBankFrame then ShowUIPanel(GuildBankFrame) end
+		end
+	end
 	self:ShowFrameAtEvent('inventory', 'guildbank')
 end
 
@@ -462,12 +472,12 @@ function Bagnon:PrintHelp()
 	self:Print(L.Commands)
 	PrintCmd('bags', L.CmdShowInventory)
 	PrintCmd('bank', L.CmdShowBank)
-	PrintCmd('keys', L.CmdShowKeyring)
+	if GetKeyRingSize then PrintCmd('keys', L.CmdShowKeyring) end
 	PrintCmd('version', L.CmdShowVersion)
 end
 
 function Bagnon:ShowOptions()
-	if LoadAddOn('Bagnon_Config') then
+	if IsAddOnLoaded('Bagnon_Config') or LoadAddOn('Bagnon_Config') then
 		InterfaceOptionsFrame_OpenToCategory(self.GeneralOptions)
 		return true
 	end

@@ -51,7 +51,21 @@ function ItemFrame:OnEvent(event, ...)
 	end
 end
 
+function ItemFrame:ValidateGuildSplit(event, tab)
+	local owner = StackSplitFrame.owner
+	if not owner or not owner.guildBankSplit or owner:GetParent() ~= self then return end
+	if event == 'GUILD_BANK_TAB_CHANGE' and tab ~= owner.guildBankSplit.tab then
+		owner:HideStackSplitFrame()
+	else
+		owner:ValidateGuildSplit()
+	end
+end
+
+ItemFrame.GUILDBANK_UPDATE_TABS = ItemFrame.ValidateGuildSplit
+ItemFrame.GUILD_ROSTER_UPDATE = ItemFrame.ValidateGuildSplit
+
 function ItemFrame:GUILDBANKBAGSLOTS_CHANGED(event, ...)
+	self:ValidateGuildSplit()
 	self:ReloadAllItemSlots()
 end
 
@@ -109,6 +123,9 @@ function ItemFrame:UpdateEvents()
 
 	if self:IsVisible() then
 		self:RegisterEvent('GUILDBANKBAGSLOTS_CHANGED')
+		self:RegisterEvent('GUILDBANK_UPDATE_TABS')
+		self:RegisterEvent('GUILD_ROSTER_UPDATE')
+		self:RegisterMessage('GUILD_BANK_TAB_CHANGE', 'ValidateGuildSplit')
 		
 		self:RegisterMessage('ITEM_FRAME_SPACING_UPDATE')
 		self:RegisterMessage('ITEM_FRAME_COLUMNS_UPDATE')

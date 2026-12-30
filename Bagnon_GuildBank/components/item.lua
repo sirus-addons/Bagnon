@@ -152,8 +152,10 @@ function ItemSlot:OnClick(button)
 	end
 
 	if IsModifiedClick('SPLITSTACK') then
-		if not self:IsLocked() then
-			OpenStackSplitFrame(self:GetCount(), self, 'BOTTOMLEFT', 'TOPLEFT')
+		local count, link = self:GetSplittableStack()
+		if count then
+			self.guildBankSplit = {tab = self.tab, slot = self:GetID(), link = link, count = count}
+			OpenStackSplitFrame(count, self, 'BOTTOMLEFT', 'TOPLEFT')
 		end
 		return
 	end
@@ -209,6 +211,9 @@ end
 function ItemSlot:Update()
 	if not self:IsVisible() then return end
 	local texture, itemCount, locked, itemLink = self:GetItemSlotInfo()
+	if self.guildBankSplit and (self.guildBankSplit.link ~= itemLink or self.guildBankSplit.count ~= itemCount) then
+		self:HideStackSplitFrame()
+	end
 
 	self:SetItem(itemLink)
 	self:SetTexture(texture)
@@ -248,6 +253,7 @@ end
 
 --item count
 function ItemSlot:SetCount(count)
+	self.itemCount = count
 	SetItemButtonCount(self, count)
 end
 
@@ -258,6 +264,7 @@ end
 
 --locked status
 function ItemSlot:SetLocked(locked)
+	if locked and self.guildBankSplit then self:HideStackSplitFrame() end
 	SetItemButtonDesaturated(self, locked, 0.5, 0.5, 0.5)
 end
 
@@ -307,14 +314,40 @@ function ItemSlot:UpdateBorder()
 end
 
 --stack split frame
+function ItemSlot:GetSplittableStack()
+	if not self:IsVisible() or self:IsCached() or self.tab ~= GetCurrentGuildBankTab() then return end
+	local _, _, viewable, _, limit, remaining = GetGuildBankTabInfo(self.tab)
+	if not viewable or viewable == 0 or not limit or limit == 0 or not remaining or remaining == 0 then return end
+	local _, count, locked, link = self:GetItemSlotInfo()
+	if not locked and link and link == self:GetItem() and count and count > 1 and count == self.itemCount then
+		return count, link
+	end
+end
+
+function ItemSlot:ValidateGuildSplit()
+	local source = self.guildBankSplit
+	if not source then return end
+	if StackSplitFrame.owner == self and self:IsSlot(source.tab, source.slot) then
+		local count, link = self:GetSplittableStack()
+		if count == source.count and link == source.link then return source end
+	end
+	self:HideStackSplitFrame()
+end
+
 function ItemSlot:SplitStack(split)
-	local tab, slot = self:GetSlot()
-	SplitGuildBankItem(tab, slot, split)
+	local source = self:ValidateGuildSplit()
+	if not source then return end
+	self:HideStackSplitFrame()
+	if type(split) == 'number' and split >= 1 and split <= source.count and split == math.floor(split) then
+		SplitGuildBankItem(source.tab, source.slot, split)
+	end
 end
 
 function ItemSlot:HideStackSplitFrame()
-	if self.hasStackSplit and self.hasStackSplit == 1 then
+	self.guildBankSplit = nil
+	if StackSplitFrame.owner == self then
 		StackSplitFrame:Hide()
+		StackSplitFrame.owner = nil
 	end
 end
 
@@ -387,6 +420,7 @@ function ItemSlot:GetPlayer()
 end
 
 function ItemSlot:SetSlot(tab, slot)
+	if not self:IsSlot(tab, slot) then self:HideStackSplitFrame() end
 	self.tab = tab
 	self:SetID(slot)
 	self:Update()
@@ -426,7 +460,7 @@ function ItemSlot:GetHighlightAlpha()
 	return Bagnon.Settings:GetHighlightOpacity()
 end
 
-local QUEST_ITEM_SEARCH = string.format('t:%s|%s', select(12, GetAuctionItemClasses()), 'quest')
+local QUEST_ITEM_SEARCH = string.format('t:%s|%s', GetItemClassInfo(12) or 'quest', 'quest')
 function ItemSlot:IsQuestItem()
 	local itemLink = self:GetItem()
 	if not itemLink then
