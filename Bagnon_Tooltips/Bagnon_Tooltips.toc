@@ -1,5 +1,5 @@
 ## Interface: 50400
-## X-SIRUS-VERSION: 1
+## X-SIRUS-VERSION: 2
 ## Title: Bagnon Tooltips
 ## Author: Sirus
 ## Notes: Tooltips for telling who has what
