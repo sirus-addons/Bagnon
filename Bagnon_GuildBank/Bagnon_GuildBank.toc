@@ -1,7 +1,8 @@
 ## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: Bagnon Guild Bank
 ## Author: Sirus
-## Notes: |@Version: 14@|Single window display for your guild bank
+## Notes: Single window display for your guild bank
 ## RequiredDeps: Bagnon
 ## LoadOnDemand: 1
 ## DefaultState: disabled

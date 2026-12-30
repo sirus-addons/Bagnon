@@ -1,8 +1,9 @@
 ## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: Bagnon Forever
-## Notes: |@Version: 14@|Stores inventory information about your characters
-## Notes-zhTW: |@Version: 14@|儲存角色背包和銀行的物品資訊
-## Notes-zhCN: |@Version: 14@|保存角色背包与银行内物品的信息
+## Notes: Stores inventory information about your characters
+## Notes-zhTW: 儲存角色背包和銀行的物品資訊
+## Notes-zhCN: 保存角色背包与银行内物品的信息
 ## Author: Sirus
 ## Version: 1.1.2
 ## SavedVariables: BagnonForeverDB

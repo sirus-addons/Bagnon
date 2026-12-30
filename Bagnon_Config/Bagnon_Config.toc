@@ -1,6 +1,7 @@
 ## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: Bagnon Config
-## Notes: |@Version: 14@|GUI based configuration for Bagnon
+## Notes: GUI based configuration for Bagnon
 ## Author: Sirus
 ## Dependencies: Bagnon
 ## LoadOnDemand: 1
