@@ -29,6 +29,9 @@ function Frame:New(frameID)
 
 	f:SetScript('OnShow', f.OnShow)
 	f:SetScript('OnHide', f.OnHide)
+	f:SetScript('OnEvent', f.RequestScale)
+	f:RegisterEvent('UI_SCALE_CHANGED')
+	f:RegisterEvent('DISPLAY_SIZE_CHANGED')
 	f.frameID = frameID
 	f:Rescale()
 	f:UpdateEverything()
@@ -249,7 +252,6 @@ function Frame:UpdateLook()
 	end
 
 	self:UpdatePosition()
-	self:UpdateScale()
 	self:UpdateOpacity()
 	self:UpdateBackdrop()
 	self:UpdateBackdropBorder()
@@ -263,18 +265,38 @@ end
 	Frame Scale
 --]]
 
---alter the frame's cale, but maintain the same relative position of the frame
-function Frame:UpdateScale()
-	local oldScale = self:GetScale()
-	local newScale = self:GetFrameScale()
-
-	if oldScale ~= newScale then
-		local point, x, y = self:GetFramePosition()
-		local ratio = newScale / oldScale
-
-		self:SetScale(newScale)
-		self:GetSettings():SetPosition(point, x/ratio, y/ratio)
+function Frame:RequestScale(event)
+	if event == 'PLAYER_REGEN_ENABLED' then
+		self:UnregisterEvent(event)
 	end
+	if self:IsVisible() then
+		self:SetScript('OnUpdate', self.UpdateScale)
+	end
+end
+
+function Frame:UpdateScale()
+	self:SetScript('OnUpdate', nil)
+	if InCombatLockdown() then
+		self:RegisterEvent('PLAYER_REGEN_ENABLED')
+		return
+	end
+
+	local parent = self:GetParent()
+	local width, height = parent:GetWidth() - 1, parent:GetHeight() - 1
+	if width <= 0 or height <= 0 or self:GetWidth() <= 0 or self:GetHeight() <= 0 then return end
+
+	local oldScale = self.requestedScale
+	self.requestedScale = self:GetFrameScale()
+	local scale = math.min(self.requestedScale, width / self:GetWidth(), height / self:GetHeight())
+	if math.abs(self:GetScale() - scale) > 0.00001 then
+		self:SetScale(scale)
+	end
+	if oldScale ~= self.requestedScale then
+		local point, x, y = self:GetFramePosition()
+		local ratio = oldScale / self.requestedScale
+		self:GetSettings():SetPosition(point, x * ratio, y * ratio)
+	end
+	self:UpdatePosition()
 end
 
 function Frame:GetFrameScale()
@@ -283,7 +305,10 @@ end
 
 --rescale frame without altering position, needed when loading settins
 function Frame:Rescale()
-	self:SetScale(self:GetFrameScale())
+	self.requestedScale = self:GetFrameScale()
+	if not InCombatLockdown() then
+		self:SetScale(self.requestedScale)
+	end
 end
 
 
@@ -308,7 +333,8 @@ end
 function Frame:SavePosition()
 	local point, x, y = self:GetRelativePosition()
 	if point then
-		self:GetSettings():SetPosition(point, x, y)
+		local ratio = self:GetScale() / self.requestedScale
+		self:GetSettings():SetPosition(point, x * ratio, y * ratio)
 	end
 end
 
@@ -341,8 +367,10 @@ function Frame:GetRelativePosition()
 end
 
 function Frame:UpdatePosition()
+	local point, x, y = self:GetFramePosition()
+	local ratio = self.requestedScale / self:GetScale()
 	self:ClearAllPoints()
-	self:SetPoint(self:GetFramePosition())
+	self:SetPoint(point, x * ratio, y * ratio)
 end
 
 function Frame:GetFramePosition()
@@ -483,7 +511,7 @@ function Frame:Layout()
 	--adjust size
 	self:SetWidth(math.max(width, 156) + padW)
 	self:SetHeight(height + padH)
-	self:SavePosition()
+	self:RequestScale()
 end
 
 
