@@ -26,6 +26,7 @@ function ItemSlot:New(bag, slot, frameID, parent)
 	local item = self:Restore() or self:Create(holder)
 
 	item:SetParent(holder)
+	item:SetBagID(bag)
 	item:SetID(slot)
 	item:SetFrameID(frameID)
 
@@ -63,7 +64,7 @@ function ItemSlot:Create(parent)
 	item:SetScript('OnLeave', item.OnLeave)
 	item:SetScript('OnShow', item.OnShow)
 	item:SetScript('OnHide', item.OnHide)
-	item:SetScript('OnClick', ItemSlot.OnClick)
+	item:HookScript('PostClick', ItemSlot.AfterClick)
 	item.UpdateTooltip = nil
 
 	return item
@@ -178,6 +179,8 @@ end
 
 --[[ Frame Events ]]--
 
+local deposit = CreateFrame('Button')
+
 local function HideNewItemEffects(item)
 	item.BattlepayItemTexture:Hide()
 	item.NewItemTexture:Hide()
@@ -192,6 +195,10 @@ function ItemSlot:OnShow()
 end
 
 function ItemSlot:OnHide()
+	if deposit.owner == self then
+		deposit.owner = nil
+		deposit:Hide()
+	end
 	HideNewItemEffects(self)
 	self:CancelConfirmation()
 	self:HideStackSplitFrame()
@@ -253,35 +260,8 @@ local function WatchConfirmation(owner)
 	if not owner:IsEventRegistered('ITEM_LOCKED') then confirmation:RegisterEvent('ITEM_LOCKED') end
 end
 
-function ItemSlot:OnClick(button)
-	if self:IsCached() then return self:OnModifiedClick(button) end
-	if ContainerFrameItemButton_CustomClickHandler(self, button) then return end
-	if IsModifiedClick() then
-		if button == 'LeftButton' or not IsModifiedClick('AUTOLOOTTOGGLE')
-			or not select(6, GetContainerItemInfo(self:GetBag(), self:GetID())) then
-			return ContainerFrameItemButton_OnModifiedClick(self, button)
-		end
-	end
-
-	local targeting = SpellCanTargetItem()
-	if button == 'RightButton' and not IsModifiedClick() and not targeting and not SpellIsTargeting()
-		and self:AtBank() and IsReagentBankUnlocked() and not self:IsBankSlot() and not self:IsReagentBank()
-		and not BankFrame:IsShown() and not MerchantFrame:IsShown()
-		and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) and not (ItemUpgradeFrame and ItemUpgradeFrame:IsShown()) then
-		local bag, slot = self:GetBag(), self:GetID()
-		local itemID = GetContainerItemID(bag, slot)
-		if itemID and IsReagentItem(itemID) then
-			local itemGUID = GetContainerItemGUID(bag, slot)
-			if itemGUID and GetContainerNumSlots(REAGENTBANK_CONTAINER) > 0
-				and not IsItemLockedByGUID(itemGUID) and not self:IsLocked() then
-				UseContainerItem(bag, slot, nil, true)
-				self:HideStackSplitFrame()
-			end
-			return
-		end
-	end
-	ContainerFrameItemButton_OnClick(self, button)
-	if self:IsEventRegistered('ITEM_LOCKED') or (targeting and GetContainerItemID(self:GetBag(), self:GetID())) then
+function ItemSlot:AfterClick()
+	if self:IsEventRegistered('ITEM_LOCKED') or (SpellCanTargetItem() and GetContainerItemID(self:GetBag(), self:GetID())) then
 		WatchConfirmation(self)
 	end
 end
@@ -293,6 +273,64 @@ function ItemSlot:OnModifiedClick(button)
 	end
 end
 
+deposit:Hide()
+deposit:RegisterForClicks('RightButtonUp')
+
+local function ReagentSlot(owner)
+	if not owner or not owner:IsVisible() or not owner:AtBank() or owner:IsCached() or not IsReagentBankUnlocked()
+		or BankFrame:IsShown() or MerchantFrame:IsShown() or IsModifiedClick() or IsShiftKeyDown()
+		or SpellCanTargetItem() or SpellIsTargeting() or (AuctionHouseFrame and AuctionHouseFrame:IsShown())
+		or (ItemUpgradeFrame and ItemUpgradeFrame:IsShown()) then return end
+
+	local bag, slot = owner:GetBag(), owner:GetID()
+	if bag < BACKPACK_CONTAINER or bag > NUM_BAG_SLOTS then return end
+	local id = GetContainerItemID(bag, slot)
+	if id and IsReagentItem(id) then return bag, slot end
+end
+
+local function UpdateDeposit()
+	local owner = deposit.owner
+	if not ReagentSlot(owner) then
+		deposit:Hide()
+		return
+	end
+	if deposit:GetParent() ~= owner then
+		deposit:Hide()
+		deposit:SetParent(owner)
+		deposit:ClearAllPoints()
+		deposit:SetAllPoints(owner)
+	end
+	deposit:Show()
+end
+
+deposit:SetScript('OnMouseDown', function(self, button)
+	local bag, slot = ReagentSlot(self.owner)
+	self.guid = button == 'RightButton' and bag and GetContainerItemGUID(bag, slot)
+end)
+deposit:SetScript('OnHide', function(self) self.guid = nil end)
+deposit:SetScript('OnClick', function(self, button)
+	local guid = self.guid
+	self.guid = nil
+	local owner = self.owner
+	local bag, slot = ReagentSlot(owner)
+	local bank = Bagnon:GetFrame('bank')
+	if button == 'RightButton' and bag and guid and bank and bank:IsVisible()
+		and GetContainerNumSlots(REAGENTBANK_CONTAINER) > 0 and guid == GetContainerItemGUID(bag, slot)
+		and not IsItemLockedByGUID(guid) and not owner:IsLocked() then
+		UseContainerItem(bag, slot, nil, true)
+		owner:HideStackSplitFrame()
+	end
+end)
+deposit:SetScript('OnEvent', UpdateDeposit)
+deposit:SetMouseClickEnabled(true)
+deposit:SetMouseMotionEnabled(false)
+deposit:SetPassThroughButtons('LeftButton')
+deposit:RegisterEvent('MODIFIER_STATE_CHANGED')
+deposit:RegisterEvent('CURRENT_SPELL_CAST_CHANGED')
+deposit:RegisterCustomEvent('REAGENTBANK_PURCHASED')
+Bagnon.BagEvents:Listen(deposit, 'BANK_OPENED', UpdateDeposit)
+Bagnon.BagEvents:Listen(deposit, 'BANK_CLOSED', UpdateDeposit)
+
 function ItemSlot:OnEnter()
 	local dummySlot = self:GetDummyItemSlot()
 
@@ -302,6 +340,8 @@ function ItemSlot:OnEnter()
 		dummySlot:Show()
 	else
 		dummySlot:Hide()
+		deposit.owner = self
+		UpdateDeposit()
 
 		if self:IsBank() or self:IsReagentBank() then
 			if self:GetItem() then
@@ -318,6 +358,10 @@ function ItemSlot:OnEnter()
 end
 
 function ItemSlot:OnLeave()
+	if deposit.owner == self then
+		deposit.owner = nil
+		deposit:Hide()
+	end
 	GameTooltip:Hide()
 	ResetCursor()
 end
@@ -337,6 +381,8 @@ end
 -- Update the texture, lock status, and other information about an item
 function ItemSlot:Update()
 	if not self:IsVisible() then return end
+	self:SetMouseClickEnabled(not self:IsCached())
+	if deposit.owner == self then UpdateDeposit() end
 
 	local texture, count, locked, quality, readable, lootable, link = self:GetItemSlotInfo()
 
